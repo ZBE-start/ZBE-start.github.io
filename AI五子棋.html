@@ -1,0 +1,923 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AI五子棋</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/cropperjs/1.6.2/cropper.min.css">
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/cropperjs/1.6.2/cropper.min.js"></script>
+    <style>
+        body { font-family: 'Arial', sans-serif; background-color: #f0f2f5; }
+        .container { max-width: 800px; }
+
+        /* 棋盘样式 */
+        .chessboard {
+            position: relative;
+            width: 100%;
+            max-width: 600px;
+            aspect-ratio: 1/1;
+            background-color: #f5e1a6;
+            border: 2px solid #8b4513;
+            margin: 20px auto;
+        }
+        .grid-line { position: absolute; background-color: #8b4513; }
+        .horizontal-line { width: 100%; height: 1px; }
+        .vertical-line { width: 1px; height: 100%; }
+        .chess-piece {
+            position: absolute;
+            width: 6%;
+            aspect-ratio: 1/1;
+            border-radius: 50%;
+            transform: translate(-50%, -50%);
+            z-index: 10;
+            transition: all 0.2s ease;
+        }
+        .star-point {
+            position: absolute;
+            width: 2%;
+            aspect-ratio: 1/1;
+            background-color: #000;
+            border-radius: 50%;
+            transform: translate(-50%, -50%);
+            z-index: 5;
+        }
+
+        /* 皮肤和控制区样式 */
+        .skin-upload {
+            margin: 20px auto;
+            max-width: 600px;
+            padding: 20px;
+            border: 1px solid #ddd;
+            border-radius: 8px;
+            background-color: #f9f9f9;
+        }
+        .skin-preview {
+            width: 50px;
+            height: 50px;
+            border-radius: 50%;
+            margin: 10px;
+            display: inline-block;
+            border: 1px solid #ddd;
+            overflow: hidden;
+        }
+        .loading { animation: pulse 1.5s infinite; }
+        @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.5; } }
+
+        /* 裁剪模态框样式 */
+        .modal {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background-color: rgba(0, 0, 0, 0.7);
+            display: none;
+            justify-content: center;
+            align-items: center;
+            z-index: 1000;
+        }
+        .modal-content {
+            background-color: white;
+            padding: 20px;
+            border-radius: 8px;
+            max-width: 90%;
+            width: 600px;
+        }
+        .crop-container {
+            width: 100%;
+            height: 400px;
+            overflow: hidden;
+            border: 1px solid #ddd;
+            margin-bottom: 15px;
+        }
+        #cropImage {
+            max-width: 100%;
+        }
+        .modal-buttons {
+            display: flex;
+            justify-content: flex-end;
+            gap: 10px;
+        }
+        .reset-single {
+            font-size: 0.8rem;
+            color: #666;
+            cursor: pointer;
+            text-decoration: underline;
+            margin-top: 5px;
+        }
+        .reset-single:hover {
+            color: #e53e3e;
+        }
+
+        /* 开始游戏界面样式 */
+        .start-screen {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background-color: rgba(0, 0, 0, 0.8);
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            z-index: 2000;
+            color: white;
+        }
+        .start-title {
+            font-size: 3rem;
+            margin-bottom: 2rem;
+            text-shadow: 2px 2px 4px rgba(0, 0, 0, 0.5);
+        }
+        .start-btn {
+            padding: 1rem 2rem;
+            font-size: 1.5rem;
+            background-color: #4CAF50;
+            color: white;
+            border: none;
+            border-radius: 8px;
+            cursor: pointer;
+            transition: all 0.3s ease;
+        }
+        .start-btn:hover {
+            background-color: #45a049;
+            transform: scale(1.05);
+        }
+
+        @media (max-width: 600px) {
+            .chessboard { max-width: 90vw; }
+            .skin-upload { padding: 10px; margin: 10px; }
+            .crop-container {
+                height: 300px;
+            }
+            .start-title {
+                font-size: 2rem;
+            }
+            .start-btn {
+                padding: 0.8rem 1.5rem;
+                font-size: 1.2rem;
+            }
+        }
+    </style>
+</head>
+<body class="p-4">
+    <!-- 开始游戏界面 -->
+    <div id="startScreen" class="start-screen">
+        <h1 class="start-title">AI五子棋</h1>
+        <button id="startGameBtn" class="start-btn">开始游戏</button>
+    </div>
+
+    <div class="container mx-auto bg-white p-6 rounded-lg shadow-md">
+        <h1 class="text-2xl font-bold text-center mb-6 text-gray-800">AI五子棋（o(=•ェ•=)m）</h1>
+        
+        <!-- 游戏控制区 -->
+        <div class="flex flex-wrap justify-center gap-4 mb-4">
+            <div class="flex items-center">
+                <label class="mr-2 text-gray-700">难度：</label>
+                <select id="aiDifficulty" class="px-2 py-1 border border-gray-300 rounded">
+                    <option value="1">简单</option>
+                    <option value="3" selected>中等</option>
+                    <option value="5">困难</option>
+                </select>
+            </div>
+            <button id="restartBtn" class="px-4 py-2 bg-green-500 text-white rounded hover:bg-green-600 transition-colors">
+                重新开始
+            </button>
+            <button id="undoBtn" class="px-4 py-2 bg-blue-500 text-white rounded hover:bg-blue-600 transition-colors">
+                悔棋
+            </button>
+            <div id="status" class="text-lg font-bold text-gray-700">轮到你落子（黑棋）</div>
+        </div>
+        
+        <!-- 棋盘 -->
+        <div id="chessboard" class="chessboard"></div>
+        
+        <!-- 皮肤自定义区域 -->
+        <div class="skin-upload">
+            <h3 class="text-lg font-bold mb-3 text-gray-800">自定义棋子皮肤</h3>
+            <div class="flex flex-wrap gap-4">
+                <div>
+                    <p class="text-gray-700">黑棋皮肤：</p>
+                    <input type="file" id="blackSkinUpload" accept="image/*" class="mt-1 text-sm">
+                    <div id="blackSkinPreview" class="skin-preview bg-black mt-2"></div>
+                    <div class="reset-single" id="resetBlackSkin">重置黑棋皮肤</div>
+                </div>
+                <div>
+                    <p class="text-gray-700">白棋皮肤：</p>
+                    <input type="file" id="whiteSkinUpload" accept="image/*" class="mt-1 text-sm">
+                    <div id="whiteSkinPreview" class="skin-preview bg-white mt-2"></div>
+                    <div class="reset-single" id="resetWhiteSkin">重置白棋皮肤</div>
+                </div>
+                <button id="resetAllSkinsBtn" class="px-3 py-1 bg-gray-200 rounded hover:bg-gray-300 transition-colors self-end">
+                    重置所有皮肤
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- 裁剪模态框 -->
+    <div id="cropModal" class="modal">
+        <div class="modal-content">
+            <h3 class="text-lg font-bold mb-3">调整棋子图案</h3>
+            <p class="text-sm text-gray-600 mb-3">拖动选择区域，滚轮缩放，调整后点击确定</p>
+            <div class="crop-container">
+                <img id="cropImage" src="" alt="裁剪图片">
+            </div>
+            <div class="modal-buttons">
+                <button id="cancelCrop" class="px-4 py-2 bg-gray-300 rounded hover:bg-gray-400 transition-colors">取消</button>
+                <button id="confirmCrop" class="px-4 py-2 bg-blue-500 text-white rounded hover:bg-blue-600 transition-colors">确定</button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // 全局配置
+        const BOARD_SIZE = 15;
+        // 使用TypedArray提升性能，0=空，1=黑棋，2=白棋
+        let board = new Uint8Array(BOARD_SIZE * BOARD_SIZE);
+        let currentPlayer = 1; // 1=黑棋(玩家), 2=白棋(AI)
+        let gameOver = false;
+        let moveHistory = [];
+        let customSkins = { black: null, white: null };
+        let currentCropColor = null;
+        let cropper = null;
+        
+        // 方向常量，避免重复创建数组
+        const directions = [[0,1], [1,0], [1,1], [1,-1]];
+        // 缓存位置价值计算结果
+        const positionValueCache = new Map();
+
+        // DOM元素
+        const chessboardEl = document.getElementById('chessboard');
+        const statusEl = document.getElementById('status');
+        const restartBtn = document.getElementById('restartBtn');
+        const undoBtn = document.getElementById('undoBtn');
+        const aiDifficultyEl = document.getElementById('aiDifficulty');
+        const blackSkinUpload = document.getElementById('blackSkinUpload');
+        const whiteSkinUpload = document.getElementById('whiteSkinUpload');
+        const blackSkinPreview = document.getElementById('blackSkinPreview');
+        const whiteSkinPreview = document.getElementById('whiteSkinPreview');
+        const resetBlackSkin = document.getElementById('resetBlackSkin');
+        const resetWhiteSkin = document.getElementById('resetWhiteSkin');
+        const resetAllSkinsBtn = document.getElementById('resetAllSkinsBtn');
+        const cropModal = document.getElementById('cropModal');
+        const cropImage = document.getElementById('cropImage');
+        const confirmCrop = document.getElementById('confirmCrop');
+        const cancelCrop = document.getElementById('cancelCrop');
+        const startScreen = document.getElementById('startScreen');
+        const startGameBtn = document.getElementById('startGameBtn');
+
+        // 初始化棋盘
+        function initBoard() {
+            chessboardEl.innerHTML = '';
+            const cellSize = 100 / (BOARD_SIZE - 1);
+
+            // 绘制网格线
+            for (let y = 0; y < BOARD_SIZE; y++) {
+                const line = document.createElement('div');
+                line.className = 'grid-line horizontal-line';
+                line.style.top = `${y * cellSize}%`;
+                chessboardEl.appendChild(line);
+            }
+            for (let x = 0; x < BOARD_SIZE; x++) {
+                const line = document.createElement('div');
+                line.className = 'grid-line vertical-line';
+                line.style.left = `${x * cellSize}%`;
+                chessboardEl.appendChild(line);
+            }
+
+            // 绘制星位
+            const starPositions = [
+                {x: 3, y: 3}, {x: 3, y: 11},
+                {x: 7, y: 7}, {x: 11, y: 3}, {x: 11, y: 11}
+            ];
+            starPositions.forEach(pos => {
+                const star = document.createElement('div');
+                star.className = 'star-point';
+                star.style.left = `${pos.x * cellSize}%`;
+                star.style.top = `${pos.y * cellSize}%`;
+                chessboardEl.appendChild(star);
+            });
+
+            chessboardEl.addEventListener('click', handleBoardClick);
+        }
+
+        // 玩家落子逻辑
+        function handleBoardClick(e) {
+            if (gameOver || currentPlayer !== 1) return;
+
+            const rect = chessboardEl.getBoundingClientRect();
+            const cellSize = rect.width / (BOARD_SIZE - 1);
+            const x = Math.round((e.clientX - rect.left) / cellSize);
+            const y = Math.round((e.clientY - rect.top) / cellSize);
+
+            if (x < 0 || x >= BOARD_SIZE || y < 0 || y >= BOARD_SIZE || board[y * BOARD_SIZE + x] !== 0) {
+                return;
+            }
+
+            placePiece(x, y, 1);
+            moveHistory.push({x, y, player: 1});
+            if (checkGameOver(x, y, 1)) return;
+
+            currentPlayer = 2;
+            statusEl.textContent = 'AI思考中...';
+            statusEl.classList.add('loading');
+            // 使用requestIdleCallback或超时避免UI阻塞
+            setTimeout(aiMove, 50);
+        }
+
+        // 放置棋子
+        function placePiece(x, y, player) {
+            const index = y * BOARD_SIZE + x;
+            board[index] = player;
+            const cellSize = 100 / (BOARD_SIZE - 1);
+
+            const piece = document.createElement('div');
+            piece.className = 'chess-piece';
+            piece.style.left = `${x * cellSize}%`;
+            piece.style.top = `${y * cellSize}%`;
+
+            const color = player === 1 ? 'black' : 'white';
+            if (customSkins[color]) {
+                piece.style.backgroundImage = `url(${customSkins[color]})`;
+                piece.style.backgroundSize = 'cover';
+                piece.style.boxShadow = '0 2px 4px rgba(0,0,0,0.2)';
+            } else {
+                piece.style.backgroundColor = color === 'black' ? '#000' : '#fff';
+                if (color === 'white') piece.style.boxShadow = '0 0 0 1px #333, 0 2px 4px rgba(0,0,0,0.2)';
+            }
+
+            chessboardEl.appendChild(piece);
+        }
+
+        // AI落子逻辑（优化版）
+        function aiMove() {
+            if (gameOver) return;
+
+            // 计算空位数量，动态调整深度
+            const emptyCount = getEmptyCount();
+            let depth = parseInt(aiDifficultyEl.value);
+            
+            // 根据空位数量调整深度，游戏后期减少计算量
+            if (emptyCount < 30) depth = Math.max(3, depth - 2);
+            if (emptyCount < 15) depth = Math.max(2, depth - 3);
+
+            // 执行优化后的minimax算法
+            const bestMove = minimax(depth, -Infinity, Infinity, true);
+
+            if (bestMove.x !== null && bestMove.y !== null) {
+                placePiece(bestMove.x, bestMove.y, 2);
+                moveHistory.push({x: bestMove.x, y: bestMove.y, player: 2});
+                if (checkGameOver(bestMove.x, bestMove.y, 2)) {
+                    statusEl.classList.remove('loading');
+                    return;
+                }
+                currentPlayer = 1;
+                statusEl.textContent = '轮到你落子（黑棋）';
+            } else {
+                statusEl.textContent = '平局！';
+                gameOver = true;
+            }
+            statusEl.classList.remove('loading');
+        }
+
+        // 快速计算空位数
+        function getEmptyCount() {
+            let count = 0;
+            for (let i = 0; i < board.length; i++) {
+                if (board[i] === 0) count++;
+            }
+            return count;
+        }
+
+        // 优化版minimax算法（带启发式排序和缓存）
+        function minimax(depth, alpha, beta, isMaximizingPlayer) {
+            // 终端节点或深度为0
+            if (depth === 0) {
+                return {score: evaluateBoard()};
+            }
+
+            // 获取候选位置（已排序）
+            const emptyPositions = getSortedEmptyPositions(isMaximizingPlayer);
+            if (emptyPositions.length === 0) {
+                return {score: 0};
+            }
+
+            let bestMove = {x: null, y: null, score: isMaximizingPlayer ? -Infinity : Infinity};
+
+            // 对每个候选位置进行评估
+            for (const {x, y} of emptyPositions) {
+                const index = y * BOARD_SIZE + x;
+                // 放置棋子
+                board[index] = isMaximizingPlayer ? 2 : 1;
+                
+                // 检查是否形成五连珠（提前终止）
+                if (checkWinningPosition(x, y, isMaximizingPlayer ? 2 : 1)) {
+                    const score = isMaximizingPlayer ? 1000000 * depth : -1000000 * depth;
+                    board[index] = 0; // 回溯
+                    return {x, y, score};
+                }
+                
+                // 递归搜索
+                const result = minimax(depth - 1, alpha, beta, !isMaximizingPlayer);
+                const currentScore = result.score;
+                
+                // 回溯
+                board[index] = 0;
+
+                // 更新最佳分数
+                if (isMaximizingPlayer) {
+                    if (currentScore > bestMove.score) {
+                        bestMove = {x, y, score: currentScore};
+                    }
+                    alpha = Math.max(alpha, currentScore);
+                } else {
+                    if (currentScore < bestMove.score) {
+                        bestMove = {x, y, score: currentScore};
+                    }
+                    beta = Math.min(beta, currentScore);
+                }
+
+                // Alpha-Beta剪枝
+                if (beta <= alpha) break;
+            }
+
+            return bestMove;
+        }
+
+        // 检查是否形成五连珠（快速版）
+        function checkWinningPosition(x, y, player) {
+            for (const [dx, dy] of directions) {
+                let count = 1;
+                // 正向计数
+                for (let i = 1; i < 5; i++) {
+                    const nx = x + dx * i;
+                    const ny = y + dy * i;
+                    if (nx < 0 || nx >= BOARD_SIZE || ny < 0 || ny >= BOARD_SIZE) break;
+                    if (board[ny * BOARD_SIZE + nx] !== player) break;
+                    count++;
+                }
+                // 反向计数
+                for (let i = 1; i < 5; i++) {
+                    const nx = x - dx * i;
+                    const ny = y - dy * i;
+                    if (nx < 0 || nx >= BOARD_SIZE || ny < 0 || ny >= BOARD_SIZE) break;
+                    if (board[ny * BOARD_SIZE + nx] !== player) break;
+                    count++;
+                }
+                if (count >= 5) return true;
+            }
+            return false;
+        }
+
+        // 获取排序后的空位（启发式排序）
+        function getSortedEmptyPositions(isMaximizingPlayer) {
+            const positions = [];
+            const searchRange = 3; // 搜索范围：已有棋子周围3格
+            const occupied = new Uint8Array(BOARD_SIZE * BOARD_SIZE); // 标记已添加的位置
+            
+            // 收集已有棋子周围的空位
+            for (let y = 0; y < BOARD_SIZE; y++) {
+                for (let x = 0; x < BOARD_SIZE; x++) {
+                    const index = y * BOARD_SIZE + x;
+                    if (board[index] !== 0) { // 有棋子
+                        // 检查周围searchRange范围内的空位
+                        for (let dy = -searchRange; dy <= searchRange; dy++) {
+                            for (let dx = -searchRange; dx <= searchRange; dx++) {
+                                const ny = y + dy;
+                                const nx = x + dx;
+                                if (nx >= 0 && nx < BOARD_SIZE && ny >= 0 && ny < BOARD_SIZE) {
+                                    const nIndex = ny * BOARD_SIZE + nx;
+                                    if (board[nIndex] === 0 && !occupied[nIndex]) {
+                                        occupied[nIndex] = 1;
+                                        positions.push({x: nx, y: ny});
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // 棋盘为空时，返回中心区域
+            if (positions.length === 0) {
+                return [
+                    {x:7,y:7}, {x:6,y:7}, {x:7,y:6}, 
+                    {x:8,y:7}, {x:7,y:8}, {x:6,y:6},
+                    {x:8,y:8}, {x:6,y:8}, {x:8,y:6}
+                ];
+            }
+
+            // 按位置价值排序（使用缓存优化）
+            const player = isMaximizingPlayer ? 2 : 1;
+            positions.sort((a, b) => {
+                const keyA = `${a.x},${a.y},${player}`;
+                const keyB = `${b.x},${b.y},${player}`;
+                
+                let scoreA = positionValueCache.get(keyA);
+                let scoreB = positionValueCache.get(keyB);
+                
+                if (scoreA === undefined) {
+                    scoreA = calculatePositionValue(a.x, a.y, player);
+                    positionValueCache.set(keyA, scoreA);
+                }
+                
+                if (scoreB === undefined) {
+                    scoreB = calculatePositionValue(b.x, b.y, player);
+                    positionValueCache.set(keyB, scoreB);
+                }
+                
+                return scoreB - scoreA; // 降序排列
+            });
+
+            // 限制搜索数量，只保留前20个最有价值的位置
+            return positions.slice(0, Math.min(20, positions.length));
+        }
+
+        // 计算位置价值（优化版）
+        function calculatePositionValue(x, y, player) {
+            let value = 0;
+            const opponent = player === 1 ? 2 : 1;
+            
+            // 中心位置加成（距离天元越近价值越高）
+            const centerDist = Math.abs(x - 7) + Math.abs(y - 7);
+            value += (14 - centerDist) * 10;
+
+            // 临时放置棋子评估价值
+            const index = y * BOARD_SIZE + x;
+            board[index] = player;
+            
+            // 评估当前玩家的连珠潜力
+            for (const [dx, dy] of directions) {
+                let [openEnds, count] = evaluateLine(x, y, dx, dy, player, opponent);
+                value += getLineScore(count, openEnds);
+            }
+            
+            // 评估对手的威胁
+            for (const [dx, dy] of directions) {
+                let [openEnds, count] = evaluateLine(x, y, dx, dy, opponent, player);
+                value += getLineScore(count, openEnds) * 0.7; // 对手威胁权重稍低
+            }
+            
+            // 回溯
+            board[index] = 0;
+
+            return value;
+        }
+
+        // 评估一条线上的连珠情况
+        function evaluateLine(x, y, dx, dy, player, opponent) {
+            let count = 1; // 当前位置已有一个棋子
+            let blocked = 0; // 被阻挡的端点数量
+            
+            // 正向检查
+            for (let i = 1; i < 5; i++) {
+                const nx = x + dx * i;
+                const ny = y + dy * i;
+                if (nx < 0 || nx >= BOARD_SIZE || ny < 0 || ny >= BOARD_SIZE) {
+                    blocked++;
+                    break;
+                }
+                const val = board[ny * BOARD_SIZE + nx];
+                if (val === player) count++;
+                else if (val === opponent) {
+                    blocked++;
+                    break;
+                }
+                else break; // 空位
+            }
+            
+            // 反向检查
+            for (let i = 1; i < 5; i++) {
+                const nx = x - dx * i;
+                const ny = y - dy * i;
+                if (nx < 0 || nx >= BOARD_SIZE || ny < 0 || ny >= BOARD_SIZE) {
+                    blocked++;
+                    break;
+                }
+                const val = board[ny * BOARD_SIZE + nx];
+                if (val === player) count++;
+                else if (val === opponent) {
+                    blocked++;
+                    break;
+                }
+                else break; // 空位
+            }
+            
+            const openEnds = 2 - blocked; // 开放的端点数
+            return [openEnds, count];
+        }
+
+        // 根据连珠数量和开放端计算分数
+        function getLineScore(count, openEnds) {
+            if (count >= 5) return 100000;
+            if (count === 4) {
+                return openEnds >= 1 ? 10000 : 1000; // 活四 > 冲四
+            }
+            if (count === 3) {
+                return openEnds === 2 ? 1000 : (openEnds === 1 ? 100 : 50); // 活三 > 冲三
+            }
+            if (count === 2) {
+                return openEnds === 2 ? 50 : (openEnds === 1 ? 10 : 5); // 活二 > 冲二
+            }
+            if (count === 1) {
+                return openEnds === 2 ? 5 : 1; // 活一
+            }
+            return 0;
+        }
+
+        // 局面评估（优化版）
+        function evaluateBoard() {
+            let score = 0;
+            // AI（白棋）得分权重稍高
+            score += evaluatePlayer(2) * 1.05;
+            // 玩家（黑棋）得分
+            score -= evaluatePlayer(1);
+            return score;
+        }
+
+        // 玩家连珠评估（优化版）
+        function evaluatePlayer(player) {
+            let totalScore = 0;
+            const opponent = player === 1 ? 2 : 1;
+            const evaluated = new Uint8Array(BOARD_SIZE * BOARD_SIZE); // 避免重复评估
+
+            for (let y = 0; y < BOARD_SIZE; y++) {
+                for (let x = 0; x < BOARD_SIZE; x++) {
+                    const index = y * BOARD_SIZE + x;
+                    if (board[index] !== player || evaluated[index]) continue;
+                    
+                    for (const [dx, dy] of directions) {
+                        let [openEnds, count] = evaluateLine(x, y, dx, dy, player, opponent);
+                        totalScore += getLineScore(count, openEnds);
+                        
+                        // 标记这条线上的棋子为已评估
+                        markEvaluated(x, y, dx, dy, count, evaluated);
+                    }
+                }
+            }
+            return totalScore;
+        }
+
+        // 标记已评估的棋子，避免重复计算
+        function markEvaluated(x, y, dx, dy, count, evaluated) {
+            // 标记当前位置
+            evaluated[y * BOARD_SIZE + x] = 1;
+            
+            // 标记正向的棋子
+            for (let i = 1; i < count; i++) {
+                const nx = x + dx * i;
+                const ny = y + dy * i;
+                const index = ny * BOARD_SIZE + nx;
+                if (index >= 0 && index < evaluated.length) {
+                    evaluated[index] = 1;
+                }
+            }
+            
+            // 标记反向的棋子
+            for (let i = 1; i < count; i++) {
+                const nx = x - dx * i;
+                const ny = y - dy * i;
+                const index = ny * BOARD_SIZE + nx;
+                if (index >= 0 && index < evaluated.length) {
+                    evaluated[index] = 1;
+                }
+            }
+        }
+
+        // 胜负判定
+        function checkGameOver(x, y, player) {
+            for (const [dx, dy] of directions) {
+                let count = 1;
+                // 正向检查
+                for (let i = 1; i < 5; i++) {
+                    const nx = x + dx * i;
+                    const ny = y + dy * i;
+                    if (nx < 0 || nx >= BOARD_SIZE || ny < 0 || ny >= BOARD_SIZE) break;
+                    if (board[ny * BOARD_SIZE + nx] !== player) break;
+                    count++;
+                }
+                // 反向检查
+                for (let i = 1; i < 5; i++) {
+                    const nx = x - dx * i;
+                    const ny = y - dy * i;
+                    if (nx < 0 || nx >= BOARD_SIZE || ny < 0 || ny >= BOARD_SIZE) break;
+                    if (board[ny * BOARD_SIZE + nx] !== player) break;
+                    count++;
+                }
+                if (count >= 5) {
+                    gameOver = true;
+                    statusEl.textContent = `${player === 1 ? '🎉 你赢了！' : 'AI赢了，再接再厉！'}`;
+                    return true;
+                }
+            }
+
+            // 平局检查
+            if (getEmptyCount() === 0) {
+                gameOver = true;
+                statusEl.textContent = '🤝 平局！';
+                return true;
+            }
+
+            return false;
+        }
+
+        // 皮肤管理
+        function initSkins() {
+            const savedSkins = localStorage.getItem('gobangSkins');
+            if (savedSkins) {
+                customSkins = JSON.parse(savedSkins);
+                updateSkinPreview('black');
+                updateSkinPreview('white');
+            }
+        }
+
+        // 更新皮肤预览
+        function updateSkinPreview(color) {
+            const previewEl = color === 'black' ? blackSkinPreview : whiteSkinPreview;
+            if (customSkins[color]) {
+                previewEl.style.backgroundImage = `url(${customSkins[color]})`;
+                previewEl.style.backgroundSize = 'cover';
+                previewEl.style.backgroundColor = 'transparent';
+            } else {
+                previewEl.style.backgroundImage = 'none';
+                previewEl.style.backgroundColor = color === 'black' ? '#000' : '#fff';
+            }
+        }
+
+        // 处理皮肤上传，打开裁剪界面
+        function handleSkinUpload(event, color) {
+            const file = event.target.files[0];
+            if (!file) return;
+
+            currentCropColor = color;
+            
+            // 读取图片并显示在裁剪框中
+            const reader = new FileReader();
+            reader.onload = (e) => {
+                cropImage.src = e.target.result;
+                
+                // 显示模态框
+                cropModal.style.display = 'flex';
+                
+                // 初始化裁剪工具
+                if (cropper) {
+                    cropper.destroy();
+                }
+                
+                // 延迟初始化，确保图片已加载
+                setTimeout(() => {
+                    cropper = new Cropper(cropImage, {
+                        aspectRatio: 1, // 1:1比例，适合圆形棋子
+                        viewMode: 1,
+                        dragMode: 'move',
+                        autoCropArea: 0.8, // 默认裁剪区域大小
+                        movable: true,
+                        zoomable: true,
+                        rotatable: false,
+                        scalable: false,
+                        cropBoxResizable: true,
+                        cropBoxMovable: true,
+                        guides: true,
+                        center: true,
+                    });
+                }, 100);
+            };
+            reader.readAsDataURL(file);
+        }
+
+        // 确认裁剪并应用
+        function applyCrop() {
+            if (!cropper || !currentCropColor) return;
+            
+            // 获取裁剪后的图片数据
+            const croppedCanvas = cropper.getCroppedCanvas({
+                width: 200,
+                height: 200
+            });
+            
+            const croppedDataUrl = croppedCanvas.toDataURL('image/png');
+            
+            // 更新皮肤设置
+            customSkins[currentCropColor] = croppedDataUrl;
+            localStorage.setItem('gobangSkins', JSON.stringify(customSkins));
+            
+            // 更新预览
+            updateSkinPreview(currentCropColor);
+            
+            // 关闭模态框并清理
+            closeCropModal();
+        }
+
+        // 关闭裁剪模态框
+        function closeCropModal() {
+            cropModal.style.display = 'none';
+            if (cropper) {
+                cropper.destroy();
+                cropper = null;
+            }
+            // 清空文件输入，允许重复选择同一文件
+            if (currentCropColor === 'black') {
+                blackSkinUpload.value = '';
+            } else if (currentCropColor === 'white') {
+                whiteSkinUpload.value = '';
+            }
+            currentCropColor = null;
+        }
+
+        // 重置单个棋子皮肤
+        function resetSingleSkin(color) {
+            customSkins[color] = null;
+            localStorage.setItem('gobangSkins', JSON.stringify(customSkins));
+            updateSkinPreview(color);
+            
+            // 清空对应上传控件
+            if (color === 'black') {
+                blackSkinUpload.value = '';
+            } else {
+                whiteSkinUpload.value = '';
+            }
+        }
+
+        // 重置所有棋子皮肤
+        function resetAllSkins() {
+            customSkins = { black: null, white: null };
+            localStorage.removeItem('gobangSkins');
+            updateSkinPreview('black');
+            updateSkinPreview('white');
+            blackSkinUpload.value = '';
+            whiteSkinUpload.value = '';
+        }
+
+        // 开始游戏
+        function startGame() {
+            // 隐藏开始界面
+            startScreen.style.display = 'none';
+            // 初始化游戏
+            initBoard();
+            initSkins();
+        }
+
+        // 事件绑定
+        function bindEvents() {
+            // 开始游戏按钮事件
+            startGameBtn.addEventListener('click', startGame);
+            
+            blackSkinUpload.addEventListener('change', (e) => handleSkinUpload(e, 'black'));
+            whiteSkinUpload.addEventListener('change', (e) => handleSkinUpload(e, 'white'));
+
+            // 单个皮肤重置事件
+            resetBlackSkin.addEventListener('click', () => resetSingleSkin('black'));
+            resetWhiteSkin.addEventListener('click', () => resetSingleSkin('white'));
+            
+            // 全部皮肤重置事件
+            resetAllSkinsBtn.addEventListener('click', resetAllSkins);
+
+            undoBtn.addEventListener('click', () => {
+                if (moveHistory.length < 2) return;
+
+                const aiMove = moveHistory.pop();
+                board[aiMove.y * BOARD_SIZE + aiMove.x] = 0;
+                const playerMove = moveHistory.pop();
+                board[playerMove.y * BOARD_SIZE + playerMove.x] = 0;
+
+                initBoard();
+                moveHistory.forEach(move => placePiece(move.x, move.y, move.player));
+
+                gameOver = false;
+                currentPlayer = 1;
+                statusEl.textContent = '轮到你落子（黑棋）';
+                positionValueCache.clear(); // 清空缓存
+            });
+
+            restartBtn.addEventListener('click', () => {
+                board.fill(0); // 快速清空棋盘
+                moveHistory = [];
+                gameOver = false;
+                currentPlayer = 1;
+                statusEl.textContent = '轮到你落子（黑棋）';
+                statusEl.classList.remove('loading');
+                positionValueCache.clear(); // 清空缓存
+                initBoard();
+            });
+
+            // 裁剪相关事件
+            confirmCrop.addEventListener('click', applyCrop);
+            cancelCrop.addEventListener('click', closeCropModal);
+            
+            // 点击模态框外部关闭
+            cropModal.addEventListener('click', (e) => {
+                if (e.target === cropModal) {
+                    closeCropModal();
+                }
+            });
+        }
+
+        // 初始化
+        window.onload = () => {
+            bindEvents();
+        };
+    </script>
+</body>
+</html>
